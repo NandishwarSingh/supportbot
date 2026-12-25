@@ -19,6 +19,7 @@ from .source import Source
 
 CONNECT_SECONDS = 50   # the contest allows 60
 CHAT_SECONDS = 25      # the contest allows 30
+LONGEST_MESSAGE = 3000  # of a longer one, the start and the end are read
 MOST_SOURCES = 20
 MOST_SESSIONS = 5000
 
@@ -41,7 +42,7 @@ class ConnectReply(BaseModel):
 class ChatRequest(BaseModel):
     source_id: str = Field(max_length=4000)
     session_id: str = Field(max_length=200)
-    message: str = Field(max_length=4000)
+    message: str = Field(max_length=100_000)
 
 
 class ChatReply(BaseModel):
@@ -129,6 +130,11 @@ def known(source_id):
         raise HTTPException(404, "Unknown source_id. Call /connect first.") from None
 
 
+def shortened(message):
+    half = LONGEST_MESSAGE // 2
+    return message if len(message) <= LONGEST_MESSAGE else f"{message[:half]} ... {message[-half:]}"
+
+
 @app.post("/chat")
 async def chat(body: ChatRequest) -> ChatReply:
     """Answers one message. Whatever goes wrong, the customer gets a reply in time, from a person if need be."""
@@ -141,7 +147,7 @@ async def chat(body: ChatRequest) -> ChatReply:
         async with asyncio.timeout(CHAT_SECONDS + 2):
             source = await asyncio.shield(task)
             async with session.busy:
-                turn = await reply(source, session, body.message, app.state.models, CHAT_SECONDS - (time.monotonic() - began))
+                turn = await reply(source, session, shortened(body.message), app.state.models, CHAT_SECONDS - (time.monotonic() - began))
         answer, handoff = turn.answer, turn.handoff
     except Exception as e:
         log.warning("handed off after %s", type(e).__name__)
