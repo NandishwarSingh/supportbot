@@ -149,7 +149,7 @@ async def write(source, session, turn, results, models, until, trace, today, wit
     known = Known([row for r in results for row in r.rows] + [[len(r.rows) for r in results]], messages + turn.queries + [str(source.today)],
                   about=" ".join(turn.queries + [c for r in results for c in r.columns] + source.notes(turn.queries)))
     asked = [{"role": "system", "content": prompts.WRITE.format(business=source.business, today=today)},
-             {"role": "user", "content": conversation(session, turn) + "\n\n" + "\n\n".join(map(table, results)) + prompts.LANGUAGE.format(message=turn.message)}]
+             {"role": "user", "content": conversation(session, turn) + "\n\n" + "\n\n".join(map(table, results)) + about_columns(source, turn.queries) + prompts.LANGUAGE.format(message=turn.message)}]
     if without:
         asked += [{"role": "assistant", "content": without[0]}, {"role": "user", "content": prompts.UNFOUNDED.format(figures=", ".join(without[1]))}]
     for last in (False, True):
@@ -222,6 +222,12 @@ def table(result):
     shown = result.rows[:MOST_ROWS]
     more = f"\n(There are more than {MOST_ROWS} rows. The rest are not shown, so don't count them.)" if len(result.rows) > MOST_ROWS else ""
     return head + f"Rows ({len(shown)}):\n" + "\n".join([" | ".join(result.columns)] + [" | ".join(map(cell, r)) for r in shown]) + more
+
+
+def about_columns(source, queries):
+    """Notes the business left on the columns that were used, such as "without GST"."""
+    notes = source.notes(queries)
+    return prompts.COLUMN_NOTES + "\n".join(f"  {n}" for n in dict.fromkeys(notes)) if notes else ""
 
 
 def cell(value):

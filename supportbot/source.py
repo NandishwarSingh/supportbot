@@ -11,6 +11,7 @@ from .names import Names
 
 INTERNAL = re.compile(r"(^|_)(cost|cogs|margin|commission|incentive|salary|supplier|vendor|purchase|password)", re.I)
 NOW = re.compile(r"\b(CURRENT_DATE|now\(\)::date)(?!\w)|\b(CURRENT_TIMESTAMP|LOCALTIMESTAMP)\b|\bnow\(\)", re.I)  # the data has its own today
+BEGINS = re.compile(r"(^|_)(order|ordered|placed|created|reported|raised|logged|scanned|counted|restocked|registered|requested|applied|updated)(_|$)", re.I)
 MOST_ROWS = 60
 LATELY = 60  # days: data that ends longer ago than this isn't a fresh copy, and today is simply today
 
@@ -45,21 +46,24 @@ class Source:
     def notes(self, queries):
         """What the database itself says about the columns these queries use."""
         text = " ".join(queries)
-        return [c.note for t in self.tables for c in t.columns if c.note and uses(text, c.name)]
+        return [f"{c.name}: {c.note}" for t in self.tables if uses(text, t.name) for c in t.columns if c.note and uses(text, c.name)]
 
     def last_day(self, clock):
         """The day the copy of the data was made. It ends on it: the last order, the last stock count. A shop's plans go
         on beyond it, so of all date columns that end lately, the day that most of them end on is the one. A column on its
-        own only counts if it ends very lately."""
-        ends = []
+        own only counts if it ends very lately. Bills may all end on the 5th, though: when something was ordered or
+        reported after that day, it is that day. Deliveries don't count, since copies hold some that are yet to come."""
+        ends, begun = [], []
         for t in self.tables:
             for c in t.columns:
                 if c.group == "D" and (found := re.match(r"\d{4}-\d{2}-\d{2}", self.measured[t.name].columns.get(c.name, study.Held()).high or "")):
                     day = dt.date.fromisoformat(found[0])
                     if dt.timedelta(0) <= clock - day <= dt.timedelta(LATELY):
                         ends.append(day)
+                        if BEGINS.search(c.name):
+                            begun.append(day)
         ends = [day for day in ends if ends.count(day) > 1 or clock - day <= dt.timedelta(LATELY / 4)]
-        return max(ends, key=lambda day: (ends.count(day), day), default=clock)
+        return max([max(ends, key=lambda day: (ends.count(day), day)), *begun]) if ends else clock
 
     async def understand(self, until):
         """Asks the model once which columns are private or internal. Column names alone don't say it."""

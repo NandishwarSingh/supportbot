@@ -93,6 +93,8 @@ NUMBERS = "\n\nNumbers the customer gave, looked up in the data (some may be cha
 
 RECORD = "\nIf they ask what is in that order or booking, return every item with its version, its quantity and what was paid for it."
 
+COLUMN_NOTES = "\n\nWhat the business noted about these columns, as true as the rows:\n"
+
 FAILED = """{problems}
 Reply again with all the queries that are needed, corrected. HANDOFF is allowed too, if the database can't answer this."""
 
