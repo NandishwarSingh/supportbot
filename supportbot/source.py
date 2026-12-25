@@ -228,7 +228,7 @@ class Source:
         try:
             return await self.db.rows(self.lock.wrap(query, typed, MOST_ROWS + 1))
         except Exception as e:
-            if refused := self.lock.explain(str(e)):
+            if refused := self.lock.explain(str(e), opened=any(uses(query, n) for n in typed)):
                 raise refused from None
             better = with_quotes(query, [n for t in self.tables for n in (t.name, *(c.name for c in t.columns))])
             if "does not exist" not in str(e) or better == query:

@@ -78,9 +78,14 @@ def test_a_number_that_was_not_typed_opens_nothing():
 
 
 def test_asking_for_a_record_without_its_number_is_told_apart():
-    assert LOCK.explain('column "order_id" does not exist').why == NEEDS_NUMBER
-    assert LOCK.explain("column o.phone does not exist").why == CLOSED
-    assert LOCK.explain('column "colour" does not exist') is None
+    assert LOCK.explain('column "order_id" does not exist', opened=False).why == NEEDS_NUMBER
+    assert LOCK.explain("column o.phone does not exist", opened=False).why == CLOSED
+    assert LOCK.explain('column "colour" does not exist', opened=False) is None
+
+
+def test_once_the_number_is_given_a_missing_column_is_only_a_mistake():
+    assert LOCK.explain('column "order_id" does not exist', opened=True) is None
+    assert LOCK.explain("column o.phone does not exist", opened=True).why == CLOSED
 
 
 @pytest.mark.parametrize("query, fixed", [

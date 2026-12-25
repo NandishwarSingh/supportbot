@@ -125,12 +125,13 @@ class Lock:
                 waiting.remove(t)
         return out
 
-    def explain(self, error):
-        """A database error about a hidden column means the query wanted something the customer can't have."""
+    def explain(self, error, opened):
+        """A database error about a hidden column means the query wanted something the customer can't have. With a record
+        `opened` by its number, only closed columns are hidden, and any other missing one is the query's mistake."""
         name = re.search(r'column (?:"?[\w ]+"?\.)?"?([\w ]+?)"? does not exist', error)
         if name and any(name[1] in columns for columns in self.closed.values()):
             return Refused(CLOSED, name[1])
-        if name and any(name[1] in columns or any(k.column == name[1] and k.table in self.records for t in self.tables if t.name == table for k in t.links)
+        if name and not opened and any(name[1] in columns or any(k.column == name[1] and k.table in self.records for t in self.tables if t.name == table for k in t.links)
                         for table, columns in self.numbers.items()):
             return Refused(NEEDS_NUMBER, name[1])
         return None
