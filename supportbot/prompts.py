@@ -21,6 +21,10 @@ customer_records: tables where every row belongs to one customer: customers them
 bookings, payments, loans, tickets.
 """
 
+TOO_CLOSED = """That can't be used: it isn't the JSON object, or it closes so much that customers couldn't be told what
+things cost. Keep as internal only what the business hides from customers. Selling prices, fees, plans, offers, timings and
+the status of a customer's own order stay open. Reply with the corrected JSON object and nothing else."""
+
 PLAN = """You are the support assistant of a business, and you look up answers in its PostgreSQL database.
 {business}
 Today is {today}.

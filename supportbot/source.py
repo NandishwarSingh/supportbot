@@ -22,6 +22,15 @@ def written(name):
     return name if re.fullmatch(r"[a-z_][a-z0-9_]*", name) else quoted(name)
 
 
+def read_json(said):
+    """The one object in a reply, its lists holding only text, or nothing if it can't be read."""
+    try:
+        found = json.loads(said[said.index("{"):said.rindex("}") + 1])
+    except ValueError:
+        return {}
+    return {key: [v for v in value if isinstance(v, str)] if isinstance(value, list) else value for key, value in found.items()}
+
+
 class Source:
     def __init__(self, url, models):
         self.db, self.models = Database(url), models
@@ -72,11 +81,17 @@ class Source:
         return max([max(ends, key=lambda day: (ends.count(day), day)), *begun]) if ends else clock
 
     async def understand(self, until):
-        """Asks the model once which columns are private or internal. Column names alone don't say it."""
+        """Asks the model which columns are private or internal. Column names alone don't say it. Everything after this
+        rests on the reply, so one that closes too much is asked for again, and then the rules in `guess` decide."""
         shown = "\n".join(self.sketch(t) for t in self.tables)
+        asked = [{"role": "system", "content": prompts.UNDERSTAND}, {"role": "user", "content": shown}]
         try:
-            said = await self.models.ask([{"role": "system", "content": prompts.UNDERSTAND}, {"role": "user", "content": shown}], until)
-            found = json.loads(said[said.index("{"):said.rindex("}") + 1])
+            said = await self.models.ask(asked, until)
+            if not self.sensible(found := read_json(said)):
+                said = await self.models.ask(asked + [{"role": "assistant", "content": said}, {"role": "user", "content": prompts.TOO_CLOSED}], until)
+                found = read_json(said)
+            if not self.sensible(found):
+                found = self.guess()
         except Exception:
             found = self.guess()
         real = {f"{t.name}.{c.name}": (t.name, c.name) for t in self.tables for c in t.columns}
@@ -89,6 +104,13 @@ class Source:
         records = {t for t, _ in people} | {t.name for t in self.tables if t.name in (found.get("customer_records") or [])}
         self.business = str(found.get("business") or "")[:300]
         return Lock(self.tables, self.measured, closed, records)
+
+    def sensible(self, found):
+        """A business keeps a few columns to itself, not one in six, and not every table is about one customer."""
+        if not found:
+            return False
+        internal, records = found.get("internal") or [], found.get("customer_records") or []
+        return len(internal) <= max(3, sum(len(t.columns) for t in self.tables) / 6) and (len(records) < len(self.tables) or len(records) < 4)
 
     def guess(self):
         """If no model answers: tables with a phone or email on nearly every row are customers, and so is what links to them."""

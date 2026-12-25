@@ -1,5 +1,6 @@
 import asyncio
 import datetime as dt
+import json
 
 import pytest
 
@@ -71,3 +72,30 @@ def test_a_record_is_told_apart_from_a_product():
     source.lock = Lock([], {}, {}, {"orders", "Order Lines"})
     assert source.is_record("orders.ref") and source.is_record('"Order Lines"."No"')
     assert not source.is_record("parts.part_no") and not source.is_record("orders_archive.ref")
+
+
+LOAVES = Table("public", "loaves", None, [Column(c, "text", "S", None) for c in ("name", "price", "weight", "shelf", "oven", "baked_at", "flour", "cost")])
+ORDERS = Table("public", "orders", None, [Column(c, "text", "S", None) for c in ("order_id", "buyer", "phone", "status")])
+GOOD = {"customer_details": ["orders.buyer", "orders.phone"], "internal": ["loaves.cost"], "customer_records": ["orders"]}
+TOO_MUCH = GOOD | {"internal": ["loaves.price", "loaves.weight", "loaves.name", "loaves.cost"]}
+
+
+@pytest.mark.parametrize("replies, asked, closed", [
+    ([GOOD], 1, {"cost"}),
+    ([TOO_MUCH, GOOD], 2, {"cost"}),
+    (["Sure! Here it is", GOOD], 2, {"cost"}),
+    ([TOO_MUCH, TOO_MUCH], 2, {"cost"}),
+    ([GOOD | {"internal": [{"loaves": "cost"}, "loaves.cost", "loaves.gone"]}], 1, {"cost"}),
+    ([GOOD | {"internal": None}], 1, set()),
+])
+def test_a_reply_that_closes_nearly_everything_is_not_believed(replies, asked, closed):
+    left = [r if isinstance(r, str) else json.dumps(r) for r in replies]
+
+    class Model:
+        async def ask(self, messages, until):
+            return left.pop(0)
+    source = Source("postgresql://nowhere/x", Model())
+    source.tables = [LOAVES, ORDERS]
+    source.measured = {t.name: Measured(9, {c.name: Held(9, 3) for c in t.columns}) for t in source.tables}
+    lock = asyncio.run(source.understand(None))
+    assert len(replies) - len(left) == asked and lock.closed.get("loaves", set()) == closed
