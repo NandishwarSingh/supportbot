@@ -18,11 +18,19 @@ class Refused(Exception):
         self.why, self.about = why, about
 
 
+# In one pass from left to right, as Postgres reads it: a quote inside a comment opens nothing, and the other way round.
+APART = re.compile(r"""--[^\n]* | /\*.*?\*/ | (?<!\w)[eE]'(?:[^'\\]|\\.|\'\')*' | '(?:[^']|\'\')*'
+                       | (?<![\w$])\$((?:[^\W\d]\w*)?)\$.*?\$\1\$ | "(?:[^"]|"")*" """, re.S | re.X)
+
+
 def bare(query):
     """The query without its text values and comments, so that only names and keywords are left."""
-    query = re.sub(r"\$(\w*)\$.*?\$\1\$", "''", query, flags=re.S)
-    query = re.sub(r"'(?:[^']|'')*'", "''", query)
-    return re.sub(r"--[^\n]*|/\*.*?\*/", " ", query, flags=re.S)
+    def kept(found):
+        part = found[0]
+        if part.startswith("/*"):
+            return ";" if "/*" in part[2:] else " "  # Postgres nests comments; nobody needs that, so it isn't let through
+        return " " if part.startswith("--") else part if part.startswith('"') else "''"
+    return APART.sub(kept, query)
 
 
 def uses(text, name):

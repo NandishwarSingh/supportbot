@@ -43,6 +43,21 @@ def test_a_way_round_the_lock_is_refused(query):
     assert why(query) == UNSAFE
 
 
+@pytest.mark.parametrize("before, after", [
+    ("SELECT 1 -- '\n", "SELECT 1 -- '"),
+    ("SELECT 1 /* ' */", "SELECT 1 /* ' */"),
+    ("SELECT 1 /* /* */ ' */ */", "SELECT 1 /* ' */"),
+    ("SELECT E'\\''", "SELECT ''"),
+    ("SELECT 'a\\'", "SELECT 'x'"),
+    ("""SELECT "'" """, """SELECT "'" """),
+    ("SELECT $$'$$", "SELECT $$'$$"),
+    ("SELECT 1 AS a$b$", "SELECT 1 AS a$b$"),
+])
+def test_nothing_hides_behind_a_quote_or_a_comment(before, after):
+    assert why(f"{before}; COMMIT; DELETE FROM loaves; {after}") == UNSAFE
+    assert why(f"{before}, (SELECT max(cost) FROM loaves) AS c {after.replace('SELECT', ', ')}") in (CLOSED, UNSAFE)
+
+
 def test_words_inside_text_values_are_not_names():
     LOCK.check("SELECT name FROM loaves WHERE name ILIKE '%public. cost; phone%'")
 
