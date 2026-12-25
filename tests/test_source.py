@@ -46,3 +46,10 @@ def test_a_number_is_recognised_however_it_is_typed():
     found = asyncio.run(source.recognise(["ab-502", "77310", "12"]))
     assert found == [("ab-502", "orders.ref", "AB502"), ("77310", "parts.part_no", "X-77310")]
     assert "title" not in source.db.asked and "'12'" not in source.db.asked
+
+
+def test_a_record_is_told_apart_from_a_product():
+    source = Source("postgresql://nowhere/x", None)
+    source.lock = Lock([], {}, {}, {"orders", "Order Lines"})
+    assert source.is_record("orders.ref") and source.is_record('"Order Lines"."No"')
+    assert not source.is_record("parts.part_no") and not source.is_record("orders_archive.ref")

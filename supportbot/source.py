@@ -177,6 +177,10 @@ class Source:
                 out.append((said, f"{written(places[i][0].name)}.{written(places[i][1])}", stored))
         return out
 
+    def is_record(self, place):
+        """Whether a table.column belongs to one customer's order, booking or the like."""
+        return any(place.startswith(written(name) + ".") for name in self.lock.records)
+
     def code_columns(self, table):
         """The columns of a table that hold order numbers, part numbers and the like."""
         if table.name in self.lock.records:

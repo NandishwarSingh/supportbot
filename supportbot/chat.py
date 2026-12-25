@@ -79,6 +79,8 @@ async def answer(source, session, turn, models, until, trace):
     typed = [n for m in messages for n in NUMBER.findall(m)]
     if known := await source.recognise(typed):
         asked[1]["content"] += prompts.NUMBERS + "\n".join(f"  {said!r} is {place} {stored!r}" for said, place, stored in known)
+        if any(source.is_record(place) for _, place, _ in known):
+            asked[1]["content"] += prompts.RECORD
         typed += [stored for _, _, stored in known]
 
     results = await find(source, models, asked, messages, typed, until, trace)

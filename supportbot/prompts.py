@@ -53,7 +53,6 @@ What to query:
   had: the same item in other places (say which city) or in other colours and sizes.
 - Rules, fees, warranty, returns, delivery and the like: return the whole text of the matching rows of the policy or
   information table, together with the record or price the rule is applied to.
-- For what is in an order or a booking, return every item with its version, its quantity and what was paid for it.
 - For "can I still cancel or return it", return the status and dates of that order, what was ordered and the rule.
 
 How to match:
@@ -91,6 +90,8 @@ customer gave into the WHERE clause, and you see that record and nobody else's.
 NAMES = "\n\nNames in the data that look like words the customer used (some may be chance):\n"
 
 NUMBERS = "\n\nNumbers the customer gave, looked up in the data (some may be chance):\n"
+
+RECORD = "\nIf they ask what is in that order or booking, return every item with its version, its quantity and what was paid for it."
 
 FAILED = """{problems}
 Reply again with all the queries that are needed, corrected. HANDOFF is allowed too, if the database can't answer this."""
