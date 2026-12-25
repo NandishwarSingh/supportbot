@@ -33,6 +33,18 @@ def bare(query):
     return APART.sub(kept, query)
 
 
+def with_quotes(query, names):
+    """The query with quotes around the names that have capitals in them, which Postgres can't find without."""
+    exact = {name.lower(): quoted(name) for name in names if name != name.lower()}
+
+    def fix(text):
+        return re.sub(r"(?<![\w$])[^\W\d][\w$]*", lambda word: exact.get(word[0].lower(), word[0]), text)
+    out, at = "", 0
+    for part in APART.finditer(query):
+        out, at = out + fix(query[at:part.start()]) + part[0], part.end()
+    return out + fix(query[at:])
+
+
 def uses(text, name):
     return re.search(rf"(?<!\w){re.escape(name)}(?!\w)", text, re.I) is not None
 

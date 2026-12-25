@@ -97,6 +97,11 @@ def test_a_customer_never_hears_about_rows():
     assert turn.handoff and turn.answer == chat.prompts.HANDOFF
 
 
+@pytest.mark.parametrize("said, inside", [("No rows found for Kolar.", True), ("There aren't any rows on that.", True), ("Your seat is in row 12.", False)])
+def test_talk_of_rows_is_told_from_a_seat(said, inside):
+    assert bool(chat.INSIDE.search(said)) == inside
+
+
 def test_an_order_without_its_number_is_asked_for():
     assert told(Shop(), Says("HANDOFF: customer's own order and no order number was given"), "where is my order").answer == chat.prompts.NEEDS_NUMBER
     assert told(Shop(), Says("HANDOFF: asks for another person's phone number"), "dev's phone?").answer == chat.prompts.HANDOFF

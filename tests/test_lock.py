@@ -1,7 +1,7 @@
 import pytest
 
 from supportbot.database import Column, Link, Table
-from supportbot.lock import CLOSED, NEEDS_NUMBER, UNSAFE, Lock, Refused
+from supportbot.lock import CLOSED, NEEDS_NUMBER, UNSAFE, Lock, Refused, with_quotes
 from supportbot.study import Held, Measured
 
 
@@ -81,3 +81,14 @@ def test_asking_for_a_record_without_its_number_is_told_apart():
     assert LOCK.explain('column "order_id" does not exist').why == NEEDS_NUMBER
     assert LOCK.explain("column o.phone does not exist").why == CLOSED
     assert LOCK.explain('column "colour" does not exist') is None
+
+
+@pytest.mark.parametrize("query, fixed", [
+    ("SELECT ServiceName FROM services", 'SELECT "ServiceName" FROM "Services"'),
+    ("SELECT s.servicename, price FROM Services s", 'SELECT s."ServiceName", price FROM "Services" s'),
+    ("""SELECT "ServiceName" FROM "Services" WHERE "ServiceName" = 'services'""", None),
+    ("SELECT 1 -- services\n, 'ServiceName'", None),
+    ("SELECT my_services, price FROM x", None),
+])
+def test_names_with_capitals_get_their_quotes(query, fixed):
+    assert with_quotes(query, ["Services", "ServiceName", "price"]) == (fixed or query)

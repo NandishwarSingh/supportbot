@@ -6,7 +6,7 @@ import time
 
 from . import prompts, study
 from .database import Database, quoted
-from .lock import CLOSED, NEEDS_NUMBER, NUMBER, Lock, Refused, literal, uses
+from .lock import CLOSED, NEEDS_NUMBER, NUMBER, Lock, Refused, literal, uses, with_quotes
 from .names import Names
 
 INTERNAL = re.compile(r"(^|_)(cost|cogs|margin|commission|incentive|salary|supplier|vendor|purchase|password)", re.I)
@@ -230,7 +230,11 @@ class Source:
         except Exception as e:
             if refused := self.lock.explain(str(e)):
                 raise refused from None
-            raise
+            better = with_quotes(query, [n for t in self.tables for n in (t.name, *(c.name for c in t.columns))])
+            if "does not exist" not in str(e) or better == query:
+                raise
+        self.lock.check(better)
+        return await self.db.rows(self.lock.wrap(better, typed, MOST_ROWS + 1))
 
 
 __all__ = ["CLOSED", "NEEDS_NUMBER", "MOST_ROWS", "Refused", "Source"]

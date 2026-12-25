@@ -5,7 +5,7 @@ import json
 import pytest
 
 from supportbot.database import Column, Table
-from supportbot.lock import Lock
+from supportbot.lock import Lock, Refused
 from supportbot.source import TAX_EXTRA, Source
 from supportbot.study import Held, Measured, last_date
 
@@ -99,3 +99,23 @@ def test_a_reply_that_closes_nearly_everything_is_not_believed(replies, asked, c
     source.measured = {t.name: Measured(9, {c.name: Held(9, 3) for c in t.columns}) for t in source.tables}
     lock = asyncio.run(source.understand(None))
     assert len(replies) - len(left) == asked and lock.closed.get("loaves", set()) == closed
+
+
+def test_a_query_that_forgot_the_quotes_is_run_again_with_them():
+    source = Source("postgresql://nowhere/x", None)
+    source.tables = [Table("public", "Loaves", None, [Column("LoafName", "text", "S", None), Column("Cost", "text", "S", None)])]
+    source.measured = {"Loaves": Measured(9, {"LoafName": Held(9, 9), "Cost": Held(9, 9)})}
+    source.lock = Lock(source.tables, source.measured, {"Loaves": {"Cost"}}, set())
+    ran = []
+
+    class Data:
+        async def rows(self, query):
+            ran.append(query)
+            if '"LoafName"' not in query.split(") AS answer")[0].split("FROM (")[-1]:
+                raise RuntimeError('column "loafname" does not exist')
+            return ["LoafName"], [("Rye",)]
+    source.db = Data()
+    assert asyncio.run(source.look_up("SELECT LoafName FROM Loaves", [])) == (["LoafName"], [("Rye",)]) and len(ran) == 2
+    with pytest.raises(Refused):
+        asyncio.run(source.look_up("SELECT Cost FROM Loaves", []))
+    assert len(ran) == 2

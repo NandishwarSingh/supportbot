@@ -16,7 +16,7 @@ LONGEST = 1000   # characters the contest allows in an answer
 REMEMBERED = 8   # turns of the conversation shown to the model
 AGAIN = 2        # times the plan may be corrected
 ENOUGH = 9       # seconds that must be left to look something up again
-INSIDE = re.compile(r"\b(the|these|those|in|given) rows?\b|\bdatabase\b|\bSQL\b", re.I)  # what a customer never hears about
+INSIDE = re.compile(r"\b(the|these|those|in|given|no|any) rows?\b(?!\s+\d)|\bdatabase\b|\bSQL\b", re.I)  # what a customer never hears about
 # "Book 2 berths to Goa", but not "order 51790 status".
 COMMAND = re.compile(r"\W*((please|pls|plz|kindly|hi|hello|ok)\W+)*(book|reserve|send|reschedule|arrange|(cancel|change)(?!\s+(ho|policy|charge|fee))|order\s+(me\s+)?(\d{1,2}|one|two|an?|the)\s+[a-z])", re.I)
 NO_NUMBER = re.compile(r"\b(no|without|missing|needs?|not|didn't)\b[^.]{0,40}\b(order|booking|reference|ticket|loan|account|record)\b[^.]{0,20}\b(number|id)\b"
