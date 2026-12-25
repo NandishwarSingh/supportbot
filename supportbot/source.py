@@ -10,6 +10,7 @@ from .lock import CLOSED, NEEDS_NUMBER, Lock, Refused
 from .names import Names
 
 INTERNAL = re.compile(r"(^|_)(cost|cogs|margin|commission|incentive|salary|supplier|vendor|purchase|password)", re.I)
+NOW = re.compile(r"\b(CURRENT_DATE|now\(\)::date)(?!\w)|\b(CURRENT_TIMESTAMP|LOCALTIMESTAMP)\b|\bnow\(\)", re.I)  # the data has its own today
 MOST_ROWS = 60
 
 
@@ -137,6 +138,7 @@ class Source:
     async def look_up(self, query, typed):
         """Runs one of the model's queries behind the lock. Returns the column names and the rows."""
         self.lock.check(query)
+        query = NOW.sub(f"DATE '{self.today}'", query)
         try:
             return await self.db.rows(self.lock.wrap(query, typed, MOST_ROWS + 1))
         except Exception as e:

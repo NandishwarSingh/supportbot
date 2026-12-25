@@ -78,9 +78,10 @@ async def answer(source, session, turn, models, until, trace):
         if found := re.match(r"\W*HANDOFF\b\W*(.*)", plan, re.S):
             trace["why"] = found[1]
             raise HandOff
-        if (found := re.match(r"\W*SAY:\s*(.+)", plan, re.S)) and not Known([], messages).missing(found[1]):
+        queries = queries_in(plan)
+        if not queries and (found := re.match(r"\W*SAY:\s*(.+)", plan, re.S)) and not Known([], messages).missing(found[1]):
             return tidy(found[1])
-        results = await look_up(source, queries_in(plan), messages)
+        results = await look_up(source, queries, messages)
         trace["results"] = results
         problems = [f"This query failed: {r.query}\nError: {r.problem}" for r in results if r.problem]
         if not problems and not all(r.empty for r in results):
@@ -101,7 +102,8 @@ async def answer(source, session, turn, models, until, trace):
 async def write(source, session, turn, results, models, until, trace, today):
     """Turns the rows into a reply, and doesn't let a figure through that isn't in them."""
     messages = [t.message for t in session.turns] + [turn.message]
-    known = Known([row for r in results for row in r.rows] + [[len(r.rows) for r in results]], messages + [str(source.today)])
+    # The queries count too: a 3% tax or a 60% child price is a number in them, taken from the business's own rules.
+    known = Known([row for r in results for row in r.rows] + [[len(r.rows) for r in results]], messages + turn.queries + [str(source.today)])
     asked = [{"role": "system", "content": prompts.WRITE.format(business=source.business, today=today)},
              {"role": "user", "content": conversation(session, turn) + "\n\n" + "\n\n".join(map(table, results))}]
     for _ in range(2):
@@ -139,11 +141,13 @@ async def look_up(source, queries, messages):
 
 
 def queries_in(plan):
-    """The SELECT queries in a plan, at most three. A semicolon inside a text value doesn't end one."""
+    """The SELECT queries in a plan, at most three. A semicolon inside a text value doesn't end one, and a line of
+    talk before a query is dropped."""
     block = re.findall(r"```\w*\s*(.*?)```", plan, re.S)
     text = ";\n".join(block) if block else plan
     parts = re.findall(r"(?:'(?:[^']|'')*'|[^;'])+", text)
-    return [p.strip() for p in parts if re.match(r"(\s|--[^\n]*\n)*\(?\s*(select|with)\b", p, re.I)][:3]
+    starts = [re.search(r"\bSELECT\b|\bWITH\s+\w+\s+AS\b|(?<=\n)\s*(?i:select|with)\b|^\s*(?i:select|with)\b", p) for p in parts]
+    return [p[s.start():].strip() for p, s in zip(parts, starts) if s][:3]
 
 
 def conversation(session, turn):

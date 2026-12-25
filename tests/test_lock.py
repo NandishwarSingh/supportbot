@@ -1,0 +1,68 @@
+import pytest
+
+from supportbot.database import Column, Link, Table
+from supportbot.lock import CLOSED, NEEDS_NUMBER, UNSAFE, Lock, Refused
+from supportbot.study import Held, Measured
+
+
+def table(name, columns, unique=(), links=()):
+    return Table("public", name, None, [Column(c, "text", "S" if c not in ("id", "loaf_id", "order_id") else "N", None) for c in columns.split()], set(unique), list(links))
+
+
+TABLES = [table("lines", "line_id order_id loaf_id qty", ["line_id"], [Link("order_id", "orders", "order_id"), Link("loaf_id", "loaves", "loaf_id")]),
+          table("orders", "order_id buyer phone status", ["order_id"]),
+          table("loaves", "loaf_id name price cost", ["loaf_id"])]
+LOCK = Lock(TABLES, {t.name: Measured(9, {c.name: Held(9, 3) for c in t.columns}) for t in TABLES},
+            {"orders": {"buyer", "phone"}, "loaves": {"cost"}}, {"orders", "lines"})
+
+
+def why(query):
+    with pytest.raises(Refused) as r:
+        LOCK.check(query)
+    return r.value.why
+
+
+@pytest.mark.parametrize("query", [
+    "SELECT name, price - cost FROM loaves",
+    "SELECT phone FROM orders WHERE order_id = 7001",
+    "SELECT l.name FROM loaves l ORDER BY l.cost",
+])
+def test_a_closed_column_is_refused(query):
+    assert why(query) == CLOSED
+
+
+@pytest.mark.parametrize("query", [
+    "SELECT * FROM public.orders",
+    'SELECT * FROM "public"."orders"',
+    "SELECT * FROM pg_shadow",
+    "SELECT 1; DROP TABLE loaves",
+    "DELETE FROM loaves",
+    "SELECT * FROM information_schema.columns",
+])
+def test_a_way_round_the_lock_is_refused(query):
+    assert why(query) == UNSAFE
+
+
+def test_words_inside_text_values_are_not_names():
+    LOCK.check("SELECT name FROM loaves WHERE name ILIKE '%public. cost; phone%'")
+
+
+def test_only_the_record_whose_number_was_typed_is_visible():
+    real = LOCK.wrap("SELECT status FROM orders WHERE order_id = 7001", ["7001"], 5)
+    assert "'7001'" in real and '"buyer"' not in real and '"phone"' not in real
+
+
+def test_without_a_number_a_record_loses_everything_that_points_to_a_person():
+    real = LOCK.wrap("SELECT sum(qty) FROM lines", [], 5)
+    lines = next(p for p in real.split("\n") if '"lines" AS' in p)
+    assert '"loaf_id"' in lines and '"order_id"' not in lines and '"line_id"' not in lines
+
+
+def test_a_number_that_was_not_typed_opens_nothing():
+    assert "'7001'" not in LOCK.wrap("SELECT status FROM orders WHERE order_id = 7002", ["7001"], 5)
+
+
+def test_asking_for_a_record_without_its_number_is_told_apart():
+    assert LOCK.explain('column "order_id" does not exist').why == NEEDS_NUMBER
+    assert LOCK.explain("column o.phone does not exist").why == CLOSED
+    assert LOCK.explain('column "colour" does not exist') is None

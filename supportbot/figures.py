@@ -11,6 +11,7 @@ DAY_FIRST = re.compile(r"\b(\d{1,2})[/-](\d{1,2})[/-](\d{4})\b")
 DAY_MONTH = re.compile(rf"\b(\d{{1,2}})(?:st|nd|rd|th)?\s+(?:of\s+)?{MONTH}\b(?:,?\s+\d{{4}}\b)?", re.I)
 MONTH_DAY = re.compile(rf"\b{MONTH}\s+(\d{{1,2}})(?:st|nd|rd|th)?\b(?:,?\s+\d{{4}}\b)?", re.I)
 CLOCK = re.compile(r"\b(\d{1,2})(?:[:.](\d{2}))?\s*([ap])\.?m\b\.?|\b(\d{1,2}):(\d{2})(?::\d{2})?\b", re.I)
+LISTING = re.compile(r"(?:(?<=\s)|(?<=^)|(?<=:))\(?(\d{1,2})[.)]\s+(?=[^\W\d])", re.M)
 NUMBER = re.compile(r"(?<![\w.])(\d[\d,]*(?:\.\d+)?)\s*(k|thousand|haza+r|lakhs?|lac|crores?|cr)?(?![a-z])|(\d[\d,]*(?:\.\d+)?)", re.I)
 
 
@@ -61,6 +62,7 @@ class Known:
             self.numbers |= {float(cell.days), cell.total_seconds() / 3600, cell.total_seconds() / 60}
             return
         dates, times, numbers = read(str(cell))
+        self.numbers |= {float(n) for n in re.findall(r"(?<=[^\W\d])\d{1,6}", str(cell))}  # the 22 in G22 or gst_18
         self.dates |= dates
         self.times |= times
         self.numbers |= {value for _, value in numbers}
@@ -76,8 +78,13 @@ class Known:
 
     def missing(self, reply):
         """The figures in the reply that came from nowhere."""
-        dates, times, numbers = read(reply)
+        dates, times, numbers = read(LISTING.sub(" ", reply))
         out = [f"{day} {MONTHS[month - 1].title()}" for day, month in sorted(dates - self.dates) if 1 <= month <= 12]
         # Shops write 9:00 for the evening as often as 21:00.
         out += [f"{t // 60}:{t % 60:02}" for t in sorted(times) if not {t, (t + 720) % 1440} & self.times]
-        return out + [shown for shown, value in numbers if not self.has(value, shown)]
+        return out + [shown for shown, value in numbers if not self.has(value, shown) and not self.is_code(shown)]
+
+    def is_code(self, shown):
+        """22K next to a G22 in the rows is a purity and not 22,000."""
+        found = re.fullmatch(r"(\d{1,2})\s?k", shown, re.I)
+        return bool(found) and float(found[1]) in self.numbers
