@@ -51,6 +51,9 @@ class Shop:
     def notes(self, queries):
         return []
 
+    async def recognise(self, typed):
+        return []
+
     async def look_up(self, query, typed):
         return next(rows for name, rows in self.rows.items() if name in query)
 

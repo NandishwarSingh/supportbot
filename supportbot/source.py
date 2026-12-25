@@ -6,7 +6,7 @@ import time
 
 from . import prompts, study
 from .database import Database, quoted
-from .lock import CLOSED, NEEDS_NUMBER, Lock, Refused, uses
+from .lock import CLOSED, NEEDS_NUMBER, NUMBER, Lock, Refused, literal, uses
 from .names import Names
 
 INTERNAL = re.compile(r"(^|_)(cost|cogs|margin|commission|incentive|salary|supplier|vendor|purchase|password)", re.I)
@@ -122,6 +122,8 @@ class Source:
                 held = study.about(c, m.columns.get(c.name, study.Held()), m.total)
                 if record and (c.name in self.lock.numbers[t.name] or c.group == "S" and len(m.columns[c.name].values) > 12):
                     held = "differs per record"
+                    if c.group == "S" and c.name in self.lock.numbers[t.name] and m.columns[c.name].values:
+                        held += ", written like " + re.sub(r"\d", "9", study.short(m.columns[c.name].values[0], 30))
                 elif whole and "kept as text" not in held:
                     held = ""
                 out.append(f"  {written(c.name)} {c.kind}{f' -- {c.note}' if c.note else ''}{f': {held}' if held else ''}")
@@ -148,6 +150,40 @@ class Source:
                     for v in self.measured[t.name].columns.get(c.name, study.Held()).values:
                         if 2 < len(v) <= 60:
                             self.names.add(v, f"{written(t.name)}.{written(c.name)}")
+
+    async def recognise(self, typed):
+        """What each number a customer typed is: [(as typed, table.column, as stored)]. An order number and a part number
+        can look alike, so the data is asked. CP-20504 and cp20504 are the same, and so is 20504 on its own."""
+        codes = {re.sub(r"[^A-Z0-9]", "", n.upper()): n for n in typed if len(re.sub(r"\D", "", n)) >= 3}
+        places = [(t, name) for t in self.tables for name in self.code_columns(t)]
+        if not codes or not places:
+            return []
+        same = ", ".join(map(literal, codes))
+        bare = [c for c in codes if c.isdigit()]
+        looks = []
+        for i, (t, name) in enumerate(places):
+            column = f"{quoted(name)}::text"
+            alike = f" OR regexp_replace({column}, '[^0-9]', '', 'g') IN ({', '.join(map(literal, bare))})" if bare else ""
+            looks.append(f"(SELECT {i}, {column} FROM {t.path} WHERE upper(regexp_replace({column}, '[^[:alnum:]]', '', 'g')) IN ({same}){alike} LIMIT 3)")
+        try:
+            _, rows = await self.db.rows(" UNION ALL ".join(looks), seconds=4)
+        except Exception:
+            return []  # only a help: without it the model works out what the number is
+        out = []
+        for i, stored in rows:
+            plain = re.sub(r"[^A-Z0-9]", "", stored.upper())
+            said = codes.get(plain) or codes.get(re.sub(r"\D", "", plain))
+            if said:
+                out.append((said, f"{written(places[i][0].name)}.{written(places[i][1])}", stored))
+        return out
+
+    def code_columns(self, table):
+        """The columns of a table that hold order numbers, part numbers and the like."""
+        if table.name in self.lock.records:
+            return self.lock.numbers[table.name]
+        held = self.measured[table.name]
+        return [c.name for c in self.lock.open_columns(table) if c.group == "S" and held.names_a_row(c.name)
+                and all(NUMBER.fullmatch(v) or re.fullmatch(r"[\w/-]*\d[\w/-]*", v) for v in held.columns[c.name].values[:20])]
 
     async def look_up(self, query, typed):
         """Runs one of the model's queries behind the lock. Returns the column names and the rows."""

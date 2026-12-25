@@ -1,8 +1,10 @@
+import asyncio
 import datetime as dt
 
 import pytest
 
 from supportbot.database import Column, Table
+from supportbot.lock import Lock
 from supportbot.source import Source
 from supportbot.study import Held, Measured
 
@@ -25,3 +27,22 @@ def last_day(**ends):
 ])
 def test_the_data_tells_its_own_day(ends, day):
     assert last_day(**ends) == day
+
+
+def test_a_number_is_recognised_however_it_is_typed():
+    source = Source("postgresql://nowhere/x", None)
+    orders = Table("public", "orders", None, [Column("ref", "text", "S", None), Column("due", "date", "D", None)])
+    parts = Table("public", "parts", None, [Column("part_no", "text", "S", None), Column("title", "text", "S", None)])
+    source.tables = [orders, parts]
+    source.measured = {"orders": Measured(2, {"ref": Held(2, 2, values=["AB501", "AB502"])}),
+                       "parts": Measured(2, {"part_no": Held(2, 2, values=["X-77310", "X-77311"]), "title": Held(2, 2, values=["Red knob", "Blue knob"])})}
+    source.lock = Lock(source.tables, source.measured, {}, {"orders"})
+
+    class Data:
+        async def rows(self, query, seconds):
+            self.asked = query
+            return [], [(0, "AB502"), (1, "X-77310")]
+    source.db = Data()
+    found = asyncio.run(source.recognise(["ab-502", "77310", "12"]))
+    assert found == [("ab-502", "orders.ref", "AB502"), ("77310", "parts.part_no", "X-77310")]
+    assert "title" not in source.db.asked and "'12'" not in source.db.asked

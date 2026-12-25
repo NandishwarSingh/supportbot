@@ -76,15 +76,19 @@ async def answer(source, session, turn, models, until, trace):
     messages = [t.message for t in session.turns] + [turn.message]
     system = prompts.PLAN.format(business=source.business, today=today, guide=source.guide)
     asked = [{"role": "system", "content": system}, {"role": "user", "content": conversation(session, turn) + likely_names(source, messages)}]
+    typed = [n for m in messages for n in NUMBER.findall(m)]
+    if known := await source.recognise(typed):
+        asked[1]["content"] += prompts.NUMBERS + "\n".join(f"  {said!r} is {place} {stored!r}" for said, place, stored in known)
+        typed += [stored for _, _, stored in known]
 
-    results = await find(source, models, asked, messages, until, trace)
+    results = await find(source, models, asked, messages, typed, until, trace)
     if isinstance(results, str):
         return results
     text, missing = await write(source, session, turn, results, models, until, trace, today)
     if missing and until - time.monotonic() > ENOUGH:
         # Perhaps the question needs a sum the queries didn't do. The model that writes may not do it, so it's looked up.
         asked.append({"role": "user", "content": prompts.WORK_OUT.format(figures=", ".join(missing))})
-        if more := await work_out(source, models, asked, messages, until, trace):
+        if more := await work_out(source, models, asked, typed, until, trace):
             results = more
             text, missing = await write(source, session, turn, results, models, until, trace, today)
     if missing:
@@ -95,7 +99,7 @@ async def answer(source, session, turn, models, until, trace):
     return text
 
 
-async def find(source, models, asked, messages, until, trace):
+async def find(source, models, asked, messages, typed, until, trace):
     """Has the queries planned and run, and corrected when they fail or find nothing. Adds the last plan to `asked`.
     Returns the results, or the line to say when there's nothing to look up."""
     corrected = 0
@@ -110,7 +114,7 @@ async def find(source, models, asked, messages, until, trace):
         said = None if queries else re.match(r"\W*SAY:\s*(.+)", plan, re.S)
         if said and SMALL_TALK.search(messages[-1]) and not Known([], messages).missing(said[1]):
             return tidy(said[1])
-        results = await look_up(source, queries, messages)
+        results = await look_up(source, queries, typed)
         trace["results"] = results
         problems = [f"This query failed: {r.query}\nError: {r.problem}" for r in results if r.problem]
         if not problems and not all(r.empty for r in results) or corrected == AGAIN or corrected and not problems:
@@ -124,11 +128,11 @@ async def find(source, models, asked, messages, until, trace):
     return results
 
 
-async def work_out(source, models, asked, messages, until, trace):
+async def work_out(source, models, asked, typed, until, trace):
     """The results of better queries, or nothing if the ones there were are fine."""
     plan = await models.ask(asked, until)
     trace.setdefault("plans", []).append(plan)
-    results = [r for r in await look_up(source, queries_in(plan), messages) if not r.problem and not r.empty] if queries_in(plan) else []
+    results = [r for r in await look_up(source, queries_in(plan), typed) if not r.problem and not r.empty] if queries_in(plan) else []
     if results:
         trace["results"] = results
     return results
@@ -161,11 +165,11 @@ async def write(source, session, turn, results, models, until, trace, today, wit
     return text, missing
 
 
-async def look_up(source, queries, messages):
-    """Runs the planned queries side by side. A closed column or somebody's record ends in a handoff."""
+async def look_up(source, queries, typed):
+    """Runs the planned queries side by side. A closed column or somebody's record ends in a handoff. `typed` holds the
+    numbers the customer gave, which open their own records."""
     if not queries:
         return [Result("", problem="there was no SELECT query in the reply")]
-    typed = [n for m in messages for n in NUMBER.findall(m)]
 
     async def one(query):
         try:
