@@ -1,4 +1,4 @@
-from supportbot.chat import queries_in, tidy
+from supportbot.chat import SMALL_TALK, queries_in, tidy
 from supportbot.source import NOW
 
 
@@ -27,3 +27,9 @@ def test_an_answer_is_plain_and_fits():
     assert tidy("**Yes**, we have the `Maple Loaf`.\n\n- Rs 90") == "Yes, we have the Maple Loaf.\nRs 90"
     long = tidy("A sentence of some length. " * 60)
     assert len(long) <= 1000 and long.endswith(".")
+
+
+def test_small_talk_is_told_from_a_question():
+    assert SMALL_TALK.search("hi there") and SMALL_TALK.search("ok thanks!") and SMALL_TALK.search("Namaste ji")
+    assert not SMALL_TALK.search("how much is the maple loaf")
+    assert not SMALL_TALK.search("which one is cheapest")

@@ -15,6 +15,8 @@ from .source import MOST_ROWS
 LONGEST = 1000   # characters the contest allows in an answer
 REMEMBERED = 8   # turns of the conversation shown to the model
 AGAIN = 2        # times the plan may be corrected
+SMALL_TALK = re.compile(r"\b(hi+|hello|hey|good (morning|afternoon|evening|night|day)|thanks?|thank you|thx|ty|bye|ok(ay)?|great|nice|cool|perfect"
+                        r"|namaste|namaskar|shukriya|dhanyava+d|theek hai|thik hai|accha|acha)\b", re.I)
 
 
 @dataclass
@@ -79,8 +81,9 @@ async def answer(source, session, turn, models, until, trace):
             trace["why"] = found[1]
             raise HandOff
         queries = queries_in(plan)
-        if not queries and (found := re.match(r"\W*SAY:\s*(.+)", plan, re.S)) and not Known([], messages).missing(found[1]):
-            return tidy(found[1])
+        said = None if queries else re.match(r"\W*SAY:\s*(.+)", plan, re.S)
+        if said and SMALL_TALK.search(turn.message) and not Known([], messages).missing(said[1]):
+            return tidy(said[1])
         results = await look_up(source, queries, messages)
         trace["results"] = results
         problems = [f"This query failed: {r.query}\nError: {r.problem}" for r in results if r.problem]

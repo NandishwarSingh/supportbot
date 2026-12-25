@@ -8,6 +8,7 @@ from contextlib import asynccontextmanager
 
 from cryptography.fernet import Fernet, InvalidToken
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
@@ -21,6 +22,8 @@ CHAT_SECONDS = 25      # the contest allows 30
 MOST_SOURCES = 20
 MOST_SESSIONS = 5000
 
+logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+logging.getLogger("httpx").setLevel(logging.WARNING)
 log = logging.getLogger("supportbot")
 sources: OrderedDict[str, asyncio.Task] = OrderedDict()   # source_id -> the study of that database, done or under way
 sessions: OrderedDict[tuple, Session] = OrderedDict()
@@ -64,6 +67,12 @@ async def unexpected(request: Request, error: Exception):
     # Only the kind of error: its text can hold a customer's data or a password.
     log.error("%s failed: %s", request.url.path, type(error).__name__)
     return JSONResponse({"detail": "Something went wrong."}, 500)
+
+
+@app.exception_handler(RequestValidationError)
+async def wrong_fields(request: Request, error: RequestValidationError):
+    # Says which field is wrong without sending back what was in it.
+    return JSONResponse({"detail": [f"{'.'.join(map(str, e['loc'][1:]))}: {e['msg']}" for e in error.errors()]}, 422)
 
 
 @app.get("/health")
