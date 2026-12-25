@@ -6,12 +6,13 @@ import time
 
 from . import prompts, study
 from .database import Database, quoted
-from .lock import CLOSED, NEEDS_NUMBER, Lock, Refused
+from .lock import CLOSED, NEEDS_NUMBER, Lock, Refused, uses
 from .names import Names
 
 INTERNAL = re.compile(r"(^|_)(cost|cogs|margin|commission|incentive|salary|supplier|vendor|purchase|password)", re.I)
 NOW = re.compile(r"\b(CURRENT_DATE|now\(\)::date)(?!\w)|\b(CURRENT_TIMESTAMP|LOCALTIMESTAMP)\b|\bnow\(\)", re.I)  # the data has its own today
 MOST_ROWS = 60
+LATELY = 60  # days: data that ends longer ago than this isn't a fresh copy, and today is simply today
 
 
 def written(name):
@@ -36,16 +37,35 @@ class Source:
             await study.find_links(self.db, self.tables, self.measured)
         except Exception:
             pass  # declared links are already there
+        self.today = self.last_day(dt.date.today())
         self.lock = await self.understand(until)
         self.guide = self.describe()
         self.learn_names()
 
+    def notes(self, queries):
+        """What the database itself says about the columns these queries use."""
+        text = " ".join(queries)
+        return [c.note for t in self.tables for c in t.columns if c.note and uses(text, c.name)]
+
+    def last_day(self, clock):
+        """The day the copy of the data was made. It ends on it: the last order, the last stock count. A shop's plans go
+        on beyond it, so of all date columns that end lately, the day that most of them end on is the one. A column on its
+        own only counts if it ends very lately."""
+        ends = []
+        for t in self.tables:
+            for c in t.columns:
+                if c.group == "D" and (found := re.match(r"\d{4}-\d{2}-\d{2}", self.measured[t.name].columns.get(c.name, study.Held()).high or "")):
+                    day = dt.date.fromisoformat(found[0])
+                    if dt.timedelta(0) <= clock - day <= dt.timedelta(LATELY):
+                        ends.append(day)
+        ends = [day for day in ends if ends.count(day) > 1 or clock - day <= dt.timedelta(LATELY / 4)]
+        return max(ends, key=lambda day: (ends.count(day), day), default=clock)
+
     async def understand(self, until):
         """Asks the model once which columns are private or internal. Column names alone don't say it."""
         shown = "\n".join(self.sketch(t) for t in self.tables)
-        task = prompts.UNDERSTAND.format(clock=dt.date.today())
         try:
-            said = await self.models.ask([{"role": "system", "content": task}, {"role": "user", "content": shown}], until)
+            said = await self.models.ask([{"role": "system", "content": prompts.UNDERSTAND}, {"role": "user", "content": shown}], until)
             found = json.loads(said[said.index("{"):said.rindex("}") + 1])
         except Exception:
             found = self.guess()
@@ -58,12 +78,6 @@ class Source:
             closed.setdefault(table, set()).add(column)
         records = {t for t, _ in people} | {t.name for t in self.tables if t.name in (found.get("customer_records") or [])}
         self.business = str(found.get("business") or "")[:300]
-        try:
-            day = dt.date.fromisoformat(str(found.get("today")))
-            if dt.timedelta(0) <= dt.date.today() - day <= dt.timedelta(120):
-                self.today = day
-        except ValueError:
-            pass
         return Lock(self.tables, self.measured, closed, records)
 
     def guess(self):

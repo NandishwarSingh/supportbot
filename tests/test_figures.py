@@ -40,3 +40,19 @@ def test_made_up_figures_are_caught(reply, row, wrong):
 
 def test_the_customers_own_figures_may_be_repeated():
     assert missing("Order 51234 has shipped.", ["shipped"], "where is 51234") == []
+
+
+@pytest.mark.parametrize("reply, stored, about", [
+    ("It costs Rs 82 lakh.", 82, "SELECT PriceLakh"),
+    ("It costs Rs 82,00,000.", 82, "price_lakh"),
+    ("The fee is Rs 1,94,000.", 19400000, "fee_paise"),
+])
+def test_figures_kept_in_another_unit(reply, stored, about):
+    assert Known([[stored]], [], about).missing(reply) == []
+    assert Known([[stored]], [], "price").missing(reply) != []
+
+
+def test_words_that_start_like_a_month_and_brackets_after_a_time():
+    assert missing("You need 96 Marks, or 5 Marble chips.", [96, 5]) == []
+    assert missing("Open (10:30 to 20:00) and on Sunday (11:00 to 15:00).", ["10:30", "20:00", "11:00", "15:00"]) == []
+    assert missing("It opens on 5 March.", [5]) == ["5 Mar"]

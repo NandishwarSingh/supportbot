@@ -106,7 +106,8 @@ async def write(source, session, turn, results, models, until, trace, today):
     """Turns the rows into a reply, and doesn't let a figure through that isn't in them."""
     messages = [t.message for t in session.turns] + [turn.message]
     # The queries count too: a 3% tax or a 60% child price is a number in them, taken from the business's own rules.
-    known = Known([row for r in results for row in r.rows] + [[len(r.rows) for r in results]], messages + turn.queries + [str(source.today)])
+    known = Known([row for r in results for row in r.rows] + [[len(r.rows) for r in results]], messages + turn.queries + [str(source.today)],
+                  about=" ".join(turn.queries + [c for r in results for c in r.columns] + source.notes(turn.queries)))
     asked = [{"role": "system", "content": prompts.WRITE.format(business=source.business, today=today)},
              {"role": "user", "content": conversation(session, turn) + "\n\n" + "\n\n".join(map(table, results))}]
     for _ in range(2):
