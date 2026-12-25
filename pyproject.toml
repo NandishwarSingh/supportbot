@@ -1,0 +1,23 @@
+[project]
+name = "supportbot"
+version = "0.1.0"
+description = "A support bot that answers customers from any PostgreSQL database, and hands them to a person when the answer isn't in it"
+requires-python = ">=3.13"
+dependencies = [
+    "cryptography",
+    "fastapi",
+    "httpx",
+    "psycopg[binary]",
+    "psycopg-pool",
+    "uvicorn",
+]
+
+[dependency-groups]
+dev = ["pytest"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
