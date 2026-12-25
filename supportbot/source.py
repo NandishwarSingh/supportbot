@@ -11,6 +11,7 @@ from .names import Names
 
 INTERNAL = re.compile(r"(^|_)(cost|cogs|margin|commission|incentive|salary|supplier|vendor|purchase|password)", re.I)
 NOW = re.compile(r"\b(CURRENT_DATE|now\(\)::date)(?!\w)|\b(CURRENT_TIMESTAMP|LOCALTIMESTAMP)\b|\bnow\(\)", re.I)  # the data has its own today
+OWN_DATES = re.compile(r"birth|dob|join|hire|resign", re.I)  # dates about a person's life, which stay closed
 BEGINS = re.compile(r"(^|_)(ord|order|ordered|placed|created|reported|raised|logged|scanned|counted|restocked|registered|requested|applied|updated)(_|$)", re.I)
 TAX_EXTRA = re.compile(r"\b(without|before|excluding|excl\.?|exclusive of|plus|not including)\W+(\d+\s*%\s*)?(the\s+)?(gst|vat|tax)", re.I)
 MOST_ROWS = 60
@@ -97,7 +98,9 @@ class Source:
         real = {f"{t.name}.{c.name}": (t.name, c.name) for t in self.tables for c in t.columns}
         real |= {f"{t.schema}.{t.name}.{c.name}": (t.name, c.name) for t in self.tables for c in t.columns}
         people = [real[n] for n in found.get("customer_details") or [] if n in real]
-        inside = [real[n] for n in found.get("internal") or [] if n in real]
+        # A date or a yes/no is no cost, pay or supplier. Closed by mistake, an offer that ended looks like it still runs.
+        plain = {(t.name, c.name) for t in self.tables for c in t.columns if c.group in "DB" and not INTERNAL.search(c.name) and not OWN_DATES.search(c.name)}
+        inside = [real[n] for n in found.get("internal") or [] if n in real and real[n] not in plain]
         closed = {}
         for table, column in people + inside:
             closed.setdefault(table, set()).add(column)

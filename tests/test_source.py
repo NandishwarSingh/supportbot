@@ -119,3 +119,14 @@ def test_a_query_that_forgot_the_quotes_is_run_again_with_them():
     with pytest.raises(Refused):
         asyncio.run(source.look_up("SELECT Cost FROM Loaves", []))
     assert len(ran) == 2
+
+
+def test_a_date_is_not_a_secret_unless_it_is_about_a_person_or_a_cost():
+    class Model:
+        async def ask(self, messages, until):
+            return json.dumps({"internal": ["staff.pay", "staff.away_until", "staff.date_of_birth", "staff.supplier_paid_on", "staff.on_duty"]})
+    source = Source("postgresql://nowhere/x", Model())
+    kinds = {"name": "S", "pay": "N", "away_until": "D", "date_of_birth": "D", "supplier_paid_on": "D", "on_duty": "B"} | {f"skill_{i}": "S" for i in range(24)}
+    source.tables = [Table("public", "staff", None, [Column(c, "x", g, None) for c, g in kinds.items()])]
+    source.measured = {"staff": Measured(9, {c: Held(9, 3) for c in kinds})}
+    assert asyncio.run(source.understand(None)).closed == {"staff": {"pay", "date_of_birth", "supplier_paid_on"}}
