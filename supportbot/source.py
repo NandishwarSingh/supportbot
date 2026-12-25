@@ -1,0 +1,148 @@
+"""A connected business: its database, what was learned about it, and what stays closed."""
+import datetime as dt
+import json
+import re
+import time
+
+from . import prompts, study
+from .database import Database, quoted
+from .lock import CLOSED, NEEDS_NUMBER, Lock, Refused
+from .names import Names
+
+INTERNAL = re.compile(r"(^|_)(cost|cogs|margin|commission|incentive|salary|supplier|vendor|purchase|password)", re.I)
+MOST_ROWS = 60
+
+
+def written(name):
+    """A name the way a query has to write it: Postgres needs quotes around capitals and spaces."""
+    return name if re.fullmatch(r"[a-z_][a-z0-9_]*", name) else quoted(name)
+
+
+class Source:
+    def __init__(self, url, models):
+        self.db, self.models = Database(url), models
+        self.tables, self.measured = [], {}
+        self.business, self.today, self.guide = "", dt.date.today(), ""
+        self.lock, self.names = None, Names()
+
+    async def connect(self, seconds):
+        """Reads and studies the database. Raises if it can't be reached; anything less leaves a bot that knows less."""
+        until = time.monotonic() + seconds
+        await self.db.open()
+        self.tables = await self.db.layout()
+        self.measured = await study.measure_all(self.db, self.tables, seconds * 0.6)
+        try:
+            await study.find_links(self.db, self.tables, self.measured)
+        except Exception:
+            pass  # declared links are already there
+        self.lock = await self.understand(until)
+        self.guide = self.describe()
+        self.learn_names()
+
+    async def understand(self, until):
+        """Asks the model once which columns are private or internal. Column names alone don't say it."""
+        shown = "\n".join(self.sketch(t) for t in self.tables)
+        task = prompts.UNDERSTAND.format(clock=dt.date.today())
+        try:
+            said = await self.models.ask([{"role": "system", "content": task}, {"role": "user", "content": shown}], until)
+            found = json.loads(said[said.index("{"):said.rindex("}") + 1])
+        except Exception:
+            found = self.guess()
+        real = {f"{t.name}.{c.name}": (t.name, c.name) for t in self.tables for c in t.columns}
+        real |= {f"{t.schema}.{t.name}.{c.name}": (t.name, c.name) for t in self.tables for c in t.columns}
+        people = [real[n] for n in found.get("customer_details") or [] if n in real]
+        inside = [real[n] for n in found.get("internal") or [] if n in real]
+        closed = {}
+        for table, column in people + inside:
+            closed.setdefault(table, set()).add(column)
+        records = {t for t, _ in people} | {t.name for t in self.tables if t.name in (found.get("customer_records") or [])}
+        self.business = str(found.get("business") or "")[:300]
+        try:
+            day = dt.date.fromisoformat(str(found.get("today")))
+            if dt.timedelta(0) <= dt.date.today() - day <= dt.timedelta(120):
+                self.today = day
+        except ValueError:
+            pass
+        return Lock(self.tables, self.measured, closed, records)
+
+    def guess(self):
+        """If no model answers: tables with a phone or email on nearly every row are customers, and so is what links to them."""
+        people = {t.name for t in self.tables if study.looks_personal(self.measured[t.name])}
+        records = set(people)
+        while more := {t.name for t in self.tables if t.name not in records and any(k.table in records for k in t.links)}:
+            records |= more
+        return {"customer_records": list(records),
+                "customer_details": [f"{t.name}.{c.name}" for t in self.tables if t.name in people for c in t.columns
+                                     if c.group == "S" and not self.measured[t.name].names_a_row(c.name) or re.search(r"phone|mob|mail", c.name, re.I)],
+                "internal": [f"{t.name}.{c.name}" for t in self.tables for c in t.columns if INTERNAL.search(c.name)]}
+
+    def sketch(self, table):
+        """A table as the understanding step sees it. Text in a table of people is masked before it goes to a model."""
+        m = self.measured[table.name]
+        masked = study.looks_personal(m)
+        out = [f"{table.name}: {m.total} rows" + (f" -- {table.note}" if table.note else "")]
+        for i, c in enumerate(table.columns):
+            held = m.columns.get(c.name, study.Held())
+            seen = list(dict.fromkeys(study.short(r[i], 40) for r in m.rows[:8] if r[i] is not None))
+            if masked and c.group == "S" and held.different > 5:
+                seen = [re.sub(r"\d", "9", re.sub(r"[a-z]", "x", re.sub(r"[A-Z]", "X", v))) for v in seen[:3]]
+            to = f" up to {held.high}" if c.group == "D" and held.high else ""
+            out.append(f"  {table.name}.{c.name} {c.kind}{f' -- {c.note}' if c.note else ''}: {', '.join(seen)}{to}")
+        return "\n".join(out)
+
+    def describe(self):
+        """The database as the planning step sees it."""
+        out = []
+        for t in self.tables:
+            m, shown = self.measured[t.name], self.lock.open_columns(t)
+            record = t.name in self.lock.records
+            out.append(f"{written(t.name)}: {m.total} rows" + (f" -- {t.note}" if t.note else ""))
+            if record:
+                numbers = ", ".join(map(written, self.lock.numbers[t.name])) or "the record it belongs to"
+                out.append(f"  RECORDS of customers, opened by {numbers}")
+            if t.name in self.lock.closed:
+                out.append(f"  CLOSED columns: {', '.join(sorted(map(written, self.lock.closed[t.name])))}")
+            whole = m.whole and not record
+            for c in shown:
+                held = study.about(c, m.columns.get(c.name, study.Held()), m.total)
+                if record and (c.name in self.lock.numbers[t.name] or c.group == "S" and len(m.columns[c.name].values) > 12):
+                    held = "differs per record"
+                elif whole and "kept as text" not in held:
+                    held = ""
+                out.append(f"  {written(c.name)} {c.kind}{f' -- {c.note}' if c.note else ''}{f': {held}' if held else ''}")
+            keep = [i for i, c in enumerate(t.columns) if c in shown]
+            if whole:
+                out += ["  all its rows:"] + ["    " + " | ".join(str(r[i]) for i in keep) for r in m.rows]
+            elif found := study.settings(t, m, shown) if not record else None:
+                key, value, k, v = found
+                example = {}
+                for r in m.rows:
+                    example.setdefault(r[k], r[v])
+                out.append(f"  each {key} with an example of its {value}: " + ", ".join(f"{a} = {study.short(b, 30)}" for a, b in example.items()))
+            elif not record:
+                out += ["  first rows:"] + ["    " + " | ".join(study.short(r[i]) for i in keep) for r in m.rows[:2]]
+        links = [f"  {written(t.name)}.{written(k.column)} = {written(k.table)}.{written(k.other)}" for t in self.tables for k in t.links]
+        return "\n".join(out + (["", "How tables link:"] + links if links else []))
+
+    def learn_names(self):
+        for t in self.tables:
+            if t.name in self.lock.records:
+                continue
+            for c in self.lock.open_columns(t):
+                if c.group in "SE":
+                    for v in self.measured[t.name].columns.get(c.name, study.Held()).values:
+                        if 2 < len(v) <= 60:
+                            self.names.add(v, f"{written(t.name)}.{written(c.name)}")
+
+    async def look_up(self, query, typed):
+        """Runs one of the model's queries behind the lock. Returns the column names and the rows."""
+        self.lock.check(query)
+        try:
+            return await self.db.rows(self.lock.wrap(query, typed, MOST_ROWS + 1))
+        except Exception as e:
+            if refused := self.lock.explain(str(e)):
+                raise refused from None
+            raise
+
+
+__all__ = ["CLOSED", "NEEDS_NUMBER", "MOST_ROWS", "Refused", "Source"]
