@@ -53,6 +53,7 @@ What to query:
   had: the same item in other places (say which city) or in other colours and sizes.
 - Rules, fees, warranty, returns, delivery and the like: return the whole text of the matching rows of the policy or
   information table, together with the record or price the rule is applied to.
+- For what is in an order or a booking, return every item with its version, its quantity and what was paid for it.
 - For "can I still cancel or return it", return the status and dates of that order, what was ordered and the rule.
 
 How to match:
@@ -136,6 +137,10 @@ with the single word SAME."""
 
 INSIDE = """The customer must not hear about rows, tables or a database. If the rows answer the question, write the reply
 again without mentioning them. If they don't answer it, reply with only the word HANDOFF."""
+
+SECOND_LOOK = """Look once more before a person takes over. Do the rows state the price, rule, status or fact the customer asks about,
+so that it only has to be applied to their case? Then write the reply as the customer should read it, about the business and
+never about rows or data. If no row speaks about exactly what they ask, reply with only the word HANDOFF."""
 
 LANGUAGE = "\n\nReply to this message, in the language it is written in: {message}"
 

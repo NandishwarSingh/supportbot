@@ -153,6 +153,10 @@ async def write(source, session, turn, results, models, until, trace, today, wit
     for last in (False, True):
         said = await models.ask(asked, until, think=False)
         trace.setdefault("replies", []).append(said)
+        if not last and not without and re.match(r"\W*HANDOFF\b", said):
+            # One reply in a few gives up on rows that do hold the answer, so giving up takes two.
+            said = await models.ask(asked + [{"role": "assistant", "content": said}, {"role": "user", "content": prompts.SECOND_LOOK}], until, think=False)
+            trace["replies"].append(said)
         if re.match(r"\W*HANDOFF\b", said) or last and INSIDE.search(said):
             trace["why"] = "the rows don't answer it"
             raise HandOff

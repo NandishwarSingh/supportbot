@@ -96,3 +96,10 @@ def test_a_customer_never_hears_about_rows():
 def test_an_order_without_its_number_is_asked_for():
     assert told(Shop(), Says("HANDOFF: customer's own order and no order number was given"), "where is my order").answer == chat.prompts.NEEDS_NUMBER
     assert told(Shop(), Says("HANDOFF: asks for another person's phone number"), "dev's phone?").answer == chat.prompts.HANDOFF
+
+
+def test_giving_up_takes_two_looks_at_the_rows():
+    shop = Shop(rule=(["rule"], [("Delivery is Rs 799",)]))
+    turn = told(shop, Says("SELECT rule;", "HANDOFF", "Delivery is Rs 799."), "delivery charge?")
+    assert not turn.handoff and turn.answer == "Delivery is Rs 799."
+    assert told(shop, Says("SELECT rule;", "HANDOFF", "HANDOFF"), "do you have parking?").handoff
