@@ -15,6 +15,10 @@ from .source import MOST_ROWS
 LONGEST = 1000   # characters the contest allows in an answer
 REMEMBERED = 8   # turns of the conversation shown to the model
 AGAIN = 2        # times the plan may be corrected
+ENOUGH = 9       # seconds that must be left to look something up again
+INSIDE = re.compile(r"\b(the|these|those|in|given) rows?\b|\bdatabase\b|\bSQL\b", re.I)  # what a customer never hears about
+NO_NUMBER = re.compile(r"\b(no|without|missing|needs?|not|didn't)\b[^.]{0,40}\b(order|booking|reference|ticket|loan|account|record)\b[^.]{0,20}\b(number|id)\b"
+                       r"|\bno number\b|\bnumber (was |is )?(not|missing)\b", re.I)
 SMALL_TALK = re.compile(r"\b(hi+|hello|hey|good (morning|afternoon|evening|night|day)|thanks?|thank you|thx|ty|bye|ok(ay)?|great|nice|cool|perfect"
                         r"|namaste|namaskar|shukriya|dhanyava+d|theek hai|thik hai|accha|acha)\b", re.I)
 
@@ -73,56 +77,88 @@ async def answer(source, session, turn, models, until, trace):
     system = prompts.PLAN.format(business=source.business, today=today, guide=source.guide)
     asked = [{"role": "system", "content": system}, {"role": "user", "content": conversation(session, turn) + likely_names(source, messages)}]
 
-    results, corrected = [], 0
+    results = await find(source, models, asked, messages, until, trace)
+    if isinstance(results, str):
+        return results
+    text, missing = await write(source, session, turn, results, models, until, trace, today)
+    if missing and until - time.monotonic() > ENOUGH:
+        # Perhaps the question needs a sum the queries didn't do. The model that writes may not do it, so it's looked up.
+        asked.append({"role": "user", "content": prompts.WORK_OUT.format(figures=", ".join(missing))})
+        if more := await work_out(source, models, asked, messages, until, trace):
+            results = more
+            text, missing = await write(source, session, turn, results, models, until, trace, today)
+    if missing:
+        text, missing = await write(source, session, turn, results, models, until, trace, today, without=(text, missing))
+    if missing:
+        trace["why"] = "couldn't write it without unfounded figures"
+        raise HandOff
+    return text
+
+
+async def find(source, models, asked, messages, until, trace):
+    """Has the queries planned and run, and corrected when they fail or find nothing. Adds the last plan to `asked`.
+    Returns the results, or the line to say when there's nothing to look up."""
+    corrected = 0
     while True:
         plan = await models.ask(asked, until)
         trace.setdefault("plans", []).append(plan)
         if found := re.match(r"\W*HANDOFF\b\W*(.*)", plan, re.S):
             trace["why"] = found[1]
-            raise HandOff
+            raise HandOff(prompts.NEEDS_NUMBER if NO_NUMBER.search(found[1]) else prompts.HANDOFF)
+        asked.append({"role": "assistant", "content": plan})
         queries = queries_in(plan)
         said = None if queries else re.match(r"\W*SAY:\s*(.+)", plan, re.S)
-        if said and SMALL_TALK.search(turn.message) and not Known([], messages).missing(said[1]):
+        if said and SMALL_TALK.search(messages[-1]) and not Known([], messages).missing(said[1]):
             return tidy(said[1])
         results = await look_up(source, queries, messages)
         trace["results"] = results
         problems = [f"This query failed: {r.query}\nError: {r.problem}" for r in results if r.problem]
-        if not problems and not all(r.empty for r in results):
-            break
-        if corrected == AGAIN or corrected and not problems:
+        if not problems and not all(r.empty for r in results) or corrected == AGAIN or corrected and not problems:
             break
         corrected += 1
-        asked += [{"role": "assistant", "content": plan},
-                  {"role": "user", "content": prompts.FAILED.format(problems="\n\n".join(problems)) if problems else prompts.EMPTY}]
+        asked.append({"role": "user", "content": prompts.FAILED.format(problems="\n\n".join(problems)) if problems else prompts.EMPTY})
     results = [r for r in results if not r.problem]
     if not results:
         trace["why"] = "no query worked"
         raise HandOff
+    return results
+
+
+async def work_out(source, models, asked, messages, until, trace):
+    """The results of better queries, or nothing if the ones there were are fine."""
+    plan = await models.ask(asked, until)
+    trace.setdefault("plans", []).append(plan)
+    results = [r for r in await look_up(source, queries_in(plan), messages) if not r.problem and not r.empty] if queries_in(plan) else []
+    if results:
+        trace["results"] = results
+    return results
+
+
+async def write(source, session, turn, results, models, until, trace, today, without=None):
+    """Turns the rows into a reply. Returns it with the figures in it that came from nowhere, which there should be none of.
+    `without` holds an earlier reply and the figures it has to do without."""
     turn.queries = [r.query for r in results]
-    return await write(source, session, turn, results, models, until, trace, today)
-
-
-async def write(source, session, turn, results, models, until, trace, today):
-    """Turns the rows into a reply, and doesn't let a figure through that isn't in them."""
     messages = [t.message for t in session.turns] + [turn.message]
     # The queries count too: a 3% tax or a 60% child price is a number in them, taken from the business's own rules.
     known = Known([row for r in results for row in r.rows] + [[len(r.rows) for r in results]], messages + turn.queries + [str(source.today)],
                   about=" ".join(turn.queries + [c for r in results for c in r.columns] + source.notes(turn.queries)))
     asked = [{"role": "system", "content": prompts.WRITE.format(business=source.business, today=today)},
-             {"role": "user", "content": conversation(session, turn) + "\n\n" + "\n\n".join(map(table, results))}]
-    for _ in range(2):
+             {"role": "user", "content": conversation(session, turn) + "\n\n" + "\n\n".join(map(table, results)) + prompts.LANGUAGE.format(message=turn.message)}]
+    if without:
+        asked += [{"role": "assistant", "content": without[0]}, {"role": "user", "content": prompts.UNFOUNDED.format(figures=", ".join(without[1]))}]
+    for last in (False, True):
         said = await models.ask(asked, until, think=False)
         trace.setdefault("replies", []).append(said)
-        if re.match(r"\W*HANDOFF\b", said):
+        if re.match(r"\W*HANDOFF\b", said) or last and INSIDE.search(said):
             trace["why"] = "the rows don't answer it"
             raise HandOff
-        text = tidy(said)
-        if not (missing := known.missing(text)):
-            return text
+        if not INSIDE.search(said):
+            break
+        asked += [{"role": "assistant", "content": said}, {"role": "user", "content": prompts.INSIDE}]
+    text = tidy(said)
+    if missing := known.missing(text):
         trace.setdefault("unfounded", []).append(missing)
-        asked += [{"role": "assistant", "content": said}, {"role": "user", "content": prompts.UNFOUNDED.format(figures=", ".join(missing))}]
-    trace["why"] = "couldn't write it without unfounded figures"
-    raise HandOff
+    return text, missing
 
 
 async def look_up(source, queries, messages):

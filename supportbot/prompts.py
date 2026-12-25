@@ -48,6 +48,7 @@ What to query:
 - What is free, left or available is the total minus what is taken, booked or reserved.
 - Offer only what a customer can get now. Leave out rows that are switched off, discontinued, not sellable or expired.
   But if the customer names one of those, return it with its status, and add a query for similar things that can be had.
+  Out of stock is not switched off: count and list those too, unless the customer asks what is in stock or can be had now.
 - When something may be out of stock or not exist in that version, add a second query for the nearest thing that can be
   had: the same item in other places (say which city) or in other colours and sizes.
 - Rules, fees, warranty, returns, delivery and the like: return the whole text of the matching rows of the policy or
@@ -109,7 +110,10 @@ You get the conversation, the queries that were run for the customer's last mess
 - If there is a discount, give the price to pay and the list price.
 - If a row says it is switched off, not offered, out of stock or not running on that day, the answer is no: say that
   plainly first. Then offer what the rows show instead, if anything.
-- No rows for something the customer asked for means the business doesn't have it. That is an answer too.
+- No rows for a thing the customer asked for, such as a product, size, colour or shop, means the business doesn't have
+  it. That is an answer too.
+- Silence is not a no. If they ask about a service, a facility, a rule or what happens in some case, and no row speaks
+  about exactly that, reply with the single word HANDOFF, even when the rows hold something close to it.
 - Leave out what wasn't asked. In a long list, give each name with the one figure that matters.
 - For a question about a rule, apply the rule to the customer's case with the dates and prices in the rows, and give the
   verdict with the rule it follows from.
@@ -122,6 +126,16 @@ You get the conversation, the queries that were run for the customer's last mess
 
 UNFOUNDED = """These are not in the rows: {figures}. Write the reply again without them, using only what the rows say.
 If it can't be answered without them, reply with only the word HANDOFF."""
+
+WORK_OUT = """A reply was written from those rows, and it needed figures that aren't in them: {figures}.
+If the customer's question needs a figure worked out, such as a difference, a total or a count, reply with all the queries
+again, corrected so that they return that figure and the parts it is made of. If the rows already hold what the question needs, reply
+with the single word SAME."""
+
+INSIDE = """The customer must not hear about rows, tables or a database. If the rows answer the question, write the reply
+again without mentioning them. If they don't answer it, reply with only the word HANDOFF."""
+
+LANGUAGE = "\n\nReply to this message, in the language it is written in: {message}"
 
 HANDOFF = "I don't have that information with me, so I'm passing this on to our team. A team member will get back to you and help you with it."
 PRIVATE = "I can't share that here, but I'm passing your message on to our team. A team member will help you."
