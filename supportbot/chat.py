@@ -17,6 +17,8 @@ REMEMBERED = 8   # turns of the conversation shown to the model
 AGAIN = 2        # times the plan may be corrected
 ENOUGH = 9       # seconds that must be left to look something up again
 INSIDE = re.compile(r"\b(the|these|those|in|given) rows?\b|\bdatabase\b|\bSQL\b", re.I)  # what a customer never hears about
+# "Book 2 berths to Goa", but not "order 51790 status".
+COMMAND = re.compile(r"\W*((please|pls|plz|kindly|hi|hello|ok)\W+)*(book|reserve|send|reschedule|arrange|(cancel|change)(?!\s+(ho|policy|charge|fee))|order\s+(me\s+)?(\d{1,2}|one|two|an?|the)\s+[a-z])", re.I)
 NO_NUMBER = re.compile(r"\b(no|without|missing|needs?|not|didn't)\b[^.]{0,40}\b(order|booking|reference|ticket|loan|account|record)\b[^.]{0,20}\b(number|id)\b"
                        r"|\bno number\b|\bnumber (was |is )?(not|missing)\b", re.I)
 SMALL_TALK = re.compile(r"\b(hi+|hello|hey|good (morning|afternoon|evening|night|day)|thanks?|thank you|thx|ty|bye|ok(ay)?|great|nice|cool|perfect"
@@ -82,6 +84,11 @@ async def answer(source, session, turn, models, until, trace):
         if any(source.is_record(place) for _, place, _ in known):
             asked[1]["content"] += prompts.RECORD
         typed += [stored for _, _, stored in known]
+
+    if COMMAND.match(turn.message):
+        asked[1]["content"] += prompts.REQUEST
+    if source.tax_extra:
+        asked[1]["content"] += prompts.TAX
 
     results = await find(source, models, asked, messages, typed, until, trace)
     if isinstance(results, str):

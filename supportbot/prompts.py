@@ -93,6 +93,10 @@ NUMBERS = "\n\nNumbers the customer gave, looked up in the data (some may be cha
 
 RECORD = "\nIf they ask what is in that order or booking, return every item with its version, its quantity and what was paid for it."
 
+TAX = "\n\nSome prices here are kept without tax. For those, return the price as it is kept and, next to it, the price with tax."
+
+REQUEST = "\n\nIf this message tells you to book, send, change or cancel something, it is a HANDOFF, even if you could look up whether it can be had."
+
 COLUMN_NOTES = "\n\nWhat the business noted about these columns, as true as the rows:\n"
 
 FAILED = """{problems}

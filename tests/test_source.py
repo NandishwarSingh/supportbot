@@ -5,8 +5,8 @@ import pytest
 
 from supportbot.database import Column, Table
 from supportbot.lock import Lock
-from supportbot.source import Source
-from supportbot.study import Held, Measured
+from supportbot.source import TAX_EXTRA, Source
+from supportbot.study import Held, Measured, last_date
 
 CLOCK = dt.date(2027, 3, 30)
 
@@ -29,6 +29,22 @@ def last_day(**ends):
 ])
 def test_the_data_tells_its_own_day(ends, day):
     assert last_day(**ends) == day
+
+
+@pytest.mark.parametrize("values, day", [
+    (["24/12/2026", "03/11/2026", "30/06/2026"], "2026-12-24"),
+    (["12/24/2026", "11/03/2026"], "2026-12-24"),
+    (["2026-12-24", "2026-11-03 10:00"], "2026-12-24"),
+    (["24/12/2026", "soon"], None),
+    ([], None),
+])
+def test_dates_kept_as_text_count_too(values, day):
+    assert last_date(Column("ord_dt", "text", "S", None), Held(values=values)) == day
+
+
+@pytest.mark.parametrize("note, extra", [("per month, without GST", True), ("price before 5% tax", True), ("Prices exclude delivery", False), ("GST included", False), ("plus 18% GST", True)])
+def test_prices_kept_without_tax_are_noticed(note, extra):
+    assert bool(TAX_EXTRA.search(note)) == extra
 
 
 def test_a_number_is_recognised_however_it_is_typed():

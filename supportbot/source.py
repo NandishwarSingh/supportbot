@@ -11,7 +11,8 @@ from .names import Names
 
 INTERNAL = re.compile(r"(^|_)(cost|cogs|margin|commission|incentive|salary|supplier|vendor|purchase|password)", re.I)
 NOW = re.compile(r"\b(CURRENT_DATE|now\(\)::date)(?!\w)|\b(CURRENT_TIMESTAMP|LOCALTIMESTAMP)\b|\bnow\(\)", re.I)  # the data has its own today
-BEGINS = re.compile(r"(^|_)(order|ordered|placed|created|reported|raised|logged|scanned|counted|restocked|registered|requested|applied|updated)(_|$)", re.I)
+BEGINS = re.compile(r"(^|_)(ord|order|ordered|placed|created|reported|raised|logged|scanned|counted|restocked|registered|requested|applied|updated)(_|$)", re.I)
+TAX_EXTRA = re.compile(r"\b(without|before|excluding|excl\.?|exclusive of|plus|not including)\W+(\d+\s*%\s*)?(the\s+)?(gst|vat|tax)", re.I)
 MOST_ROWS = 60
 LATELY = 60  # days: data that ends longer ago than this isn't a fresh copy, and today is simply today
 
@@ -26,6 +27,7 @@ class Source:
         self.db, self.models = Database(url), models
         self.tables, self.measured = [], {}
         self.business, self.today, self.guide = "", dt.date.today(), ""
+        self.tax_extra = False  # whether some prices are kept without tax
         self.lock, self.names = None, Names()
 
     async def connect(self, seconds):
@@ -41,6 +43,7 @@ class Source:
         self.today = self.last_day(dt.date.today())
         self.lock = await self.understand(until)
         self.guide = self.describe()
+        self.tax_extra = bool(TAX_EXTRA.search(self.guide))
         self.learn_names()
 
     def notes(self, queries):
@@ -56,8 +59,11 @@ class Source:
         ends, begun = [], []
         for t in self.tables:
             for c in t.columns:
-                if c.group == "D" and (found := re.match(r"\d{4}-\d{2}-\d{2}", self.measured[t.name].columns.get(c.name, study.Held()).high or "")):
-                    day = dt.date.fromisoformat(found[0])
+                if found := study.last_date(c, self.measured[t.name].columns.get(c.name, study.Held())):
+                    try:
+                        day = dt.date.fromisoformat(found)
+                    except ValueError:
+                        continue  # 31/02/2026, or not dates after all
                     if dt.timedelta(0) <= clock - day <= dt.timedelta(LATELY):
                         ends.append(day)
                         if BEGINS.search(c.name):

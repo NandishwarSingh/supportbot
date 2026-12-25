@@ -107,6 +107,22 @@ async def find_links(db, tables, measured):
             t.links.append(link)
 
 
+def last_date(column, held):
+    """The latest day in a column, also when its dates are kept as text like 24/12/2026."""
+    if column.group == "D":
+        latest = re.match(r"\d{4}-\d{2}-\d{2}", held.high or "")
+        return latest and latest[0]
+    if column.group != "S" or not held.values:
+        return None
+    if all(re.fullmatch(r"\d{4}-\d{2}-\d{2}([ T].*)?", v) for v in held.values):
+        return max(held.values)[:10]
+    if all(SLASHED.fullmatch(v) for v in held.values):
+        parts = [re.split("[/-]", v) for v in held.values]
+        day, month = (0, 1) if any(int(p[0]) > 12 for p in parts) else (1, 0)
+        return max(f"{p[2]}-{int(p[month]):02}-{int(p[day]):02}" for p in parts)
+    return None
+
+
 def looks_personal(measured):
     """A phone number or email that differs on nearly every row means a table of people."""
     for held in measured.columns.values():

@@ -1,6 +1,8 @@
 import asyncio
 import datetime as dt
 
+import pytest
+
 from supportbot import chat
 from supportbot.chat import SMALL_TALK, queries_in, tidy
 from supportbot.names import Names
@@ -47,6 +49,8 @@ class Shop:
 
     def __init__(self, **rows):
         self.rows = rows
+
+    tax_extra = False
 
     def notes(self, queries):
         return []
@@ -103,3 +107,11 @@ def test_giving_up_takes_two_looks_at_the_rows():
     turn = told(shop, Says("SELECT rule;", "HANDOFF", "Delivery is Rs 799."), "delivery charge?")
     assert not turn.handoff and turn.answer == "Delivery is Rs 799."
     assert told(shop, Says("SELECT rule;", "HANDOFF", "HANDOFF"), "do you have parking?").handoff
+
+
+@pytest.mark.parametrize("message, command", [
+    ("Book 2 berths to Goa on the 28th", True), ("please send me one FBP-4014", True), ("Hi, cancel my order", True), ("order 2 lamps for me", True),
+    ("order 51790 status", False), ("order ka status batao", False), ("order no CP20504", False), ("can I still cancel it?", False), ("cancel ho sakta hai abhi?", False), ("Which book is cheapest?", False), ("price of booking", False),
+])
+def test_commands_are_told_from_questions(message, command):
+    assert bool(chat.COMMAND.match(message)) == command
