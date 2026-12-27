@@ -26,7 +26,7 @@ It runs on DeepSeek V4.1 Flash, with Qwen4 and GPT-6 Luna behind it. Nothing fro
 
 ## Scores
 
-I made fifteen test businesses with 717 questions, marked by my own script with the contest's points: 1,250 of 1,262, no made-up figures. A business it had never seen got 93 to 98% on the first try.
+Tested on the practice shop and fourteen businesses I made up, 717 questions, marked by my own script: 1,250 of 1,262 points, no made-up figures. A business it had never seen got 93 to 98% on the first try.
 
 It still hands off when it can't read a column name (`hm_coll` for home collection), and code checks figures in replies but not names.
 
